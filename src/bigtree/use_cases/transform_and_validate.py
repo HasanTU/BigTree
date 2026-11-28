@@ -8,11 +8,13 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import geopandas as gpd
 
 from bigtree.domain.models import IntegratedDistrictRecord
 from bigtree.domain.rules import DefaultCuratedQualityPolicy
 from bigtree.domain.statistics import compute_diurnal_temperature_range
 from bigtree.ports.storage import StoragePort
+from bigtree.spatial.river_proximity import calculate_chao_phraya_distance
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +101,14 @@ class TransformAndValidateDatasetUseCase:
         green_df = self.storage.read_csv(green_space_csv_uri)
         coords_df = self.storage.read_csv(coordinates_csv_uri)
 
+        # Calulate River Proximity 
+        coords_gdf = gpd.GeoDataFrame(
+            coords_df,
+            geometry=gpd.points_from_xy(coords_df["longitude"], coords_df["latitude"]),
+            crs="EPSG:4326",
+        )
+        coords_gdf = calculate_chao_phraya_distance(coords_gdf)
+
         # Build green space lookup
         green_lookup: dict[str, tuple[float, int]] = {}
         for _, row in green_df.iterrows():
@@ -119,6 +129,9 @@ class TransformAndValidateDatasetUseCase:
 
             if weather_data and green_data:
                 area, parks = green_data
+
+                river_dist = float(row.get("distance_to_chao_phraya_m", 0.0))
+
                 candidate_records.append(
                     IntegratedDistrictRecord(
                         district_name=d_name,
@@ -131,6 +144,7 @@ class TransformAndValidateDatasetUseCase:
                         green_area_sqm=area,
                         parks_count=parks,
                         reading_count=weather_data["reading_count"],
+                        distance_to_chao_phraya_m=river_dist,
                     )
                 )
 

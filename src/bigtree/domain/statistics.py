@@ -10,6 +10,7 @@ from scipy import stats
 
 from bigtree.domain.models import (
     IntegratedDistrictRecord,
+    MultivariateRegressionResult,
     Q2GroupComparisonResult,
     Q3CorrelationResult,
 )
@@ -121,4 +122,90 @@ def compare_green_space_cohorts(
         mann_whitney_u=round(float(u_stat), 2),
         is_statistically_significant=is_significant,
         summary_text=summary,
+    )
+
+def compute_multivariate_confounder_ols(
+    green_spaces: Sequence[float],
+    river_distances: Sequence[float],
+    temperatures: Sequence[float],
+) -> MultivariateRegressionResult:
+    """Perform Multivariate Ordinary Least Squares (OLS) Regression.
+
+    Model: Temperature ~ beta_0 + beta_1 * GreenSpace + beta_2 * RiverDistance
+
+    Isolates the vegetative cooling effect from Chao Phraya river breezes.
+    """
+    n = len(temperatures)
+    if n < 4 or len(green_spaces) != n or len(river_distances) != n:
+        raise ValueError("At least 4 observations with matched lengths required for multivariate OLS.")
+
+    y = np.array(temperatures, dtype=float)
+    x1 = np.array(green_spaces, dtype=float)
+    x2 = np.array(river_distances, dtype=float)
+
+    # Design matrix X: [1, GreenSpace, RiverDistance]
+    X = np.column_stack([np.ones(n), x1, x2])
+    k = X.shape[1] - 1  # Number of predictors (k = 2)
+    df_resid = n - k - 1  # Degrees of freedom for residuals
+
+    # OLS closed-form solution: beta = (X^T X)^(-1) X^T y
+    xtx = X.T @ X
+    try:
+        inv_xtx = np.linalg.inv(xtx)
+    except np.linalg.LinAlgError as err:
+        raise ValueError("Multicollinearity issue: Matrix is singular.") from err
+
+    betas = inv_xtx @ X.T @ y
+    intercept, beta_green, beta_river = betas[0], betas[1], betas[2]
+
+    # Fitted values and residuals
+    y_pred = X @ betas
+    residuals = y - y_pred
+    sse = float(np.sum(residuals**2))  # Sum of Squared Errors
+    sst = float(np.sum((y - np.mean(y))**2))  # Total Sum of Squares
+
+    r_squared = 1.0 - (sse / sst) if sst > 0 else 0.0
+    # Adjusted R-squared
+    r_squared_adj = 1.0 - ((1.0 - r_squared) * (n - 1) / df_resid) if df_resid > 0 else r_squared
+
+    # Residual variance and standard errors of coefficients
+    mse = sse / df_resid if df_resid > 0 else 0.0
+    se_betas = np.sqrt(np.diagonal(inv_xtx) * mse)
+
+    # t-statistics and two-tailed p-values for predictors
+    t_stats = betas / se_betas
+    p_values = [2.0 * (1.0 - stats.t.cdf(np.abs(t), df=df_resid)) for t in t_stats]
+
+    p_val_green = float(p_values[1])
+    p_val_river = float(p_values[2])
+
+    # Overall F-statistic
+    ssr = sst - sse
+    f_stat = (ssr / k) / mse if mse > 0 else 0.0
+    f_p_val = float(1.0 - stats.f.cdf(f_stat, k, df_resid)) if mse > 0 else 1.0
+
+    # Cooling effect per 100,000 sqm controlled for river proximity
+    cooling_controlled = float(beta_green * 100_000.0)
+
+    # Academic Interpretation
+    interpretation = (
+        f"Multivariate OLS (N={n}): Controlled for river proximity, "
+        f"green space coefficient beta_1 = {beta_green:.6e} (p={p_val_green:.4f}). "
+        f"River distance coefficient beta_2 = {beta_river:.6e} (p={p_val_river:.4f}). "
+        f"Model R² = {r_squared:.4f} (Adj R² = {r_squared_adj:.4f}, F={f_stat:.2f}, p={f_p_val:.4f}). "
+        f"Net vegetative cooling per 100,000 sqm is {cooling_controlled:+.4f}°C."
+    )
+
+    return MultivariateRegressionResult(
+        r_squared=round(r_squared, 4),
+        r_squared_adj=round(r_squared_adj, 4),
+        f_statistic=round(f_stat, 4),
+        f_p_value=round(f_p_val, 4),
+        intercept=round(float(intercept), 4),
+        beta_green_space=float(beta_green),
+        p_value_green_space=round(p_val_green, 4),
+        beta_river_distance=float(beta_river),
+        p_value_river_distance=round(p_val_river, 4),
+        cooling_per_100k_sqm_controlled=round(cooling_controlled, 4),
+        confounder_interpretation=interpretation,
     )

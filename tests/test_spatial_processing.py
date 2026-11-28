@@ -29,6 +29,7 @@ from spatial.kml_reader import (
     inspect_kml,
     read_district_kml,
 )
+from spatial.river_proximity import calculate_chao_phraya_distance
 
 KML_TEST_PATH = Path("data/bangkok_districts.kml")
 
@@ -345,3 +346,73 @@ def test_full_pipeline_run(tmp_path: Path) -> None:
     validation = run_full_validation(read_district_kml(str(KML_TEST_PATH)), res_gdf)
     assert validation["status"] == "PASSED"
     assert all(status == "PASSED" for status in validation["checks"].values())
+
+# =====================================================================
+# Task: Multivariate Confounder - Chao Phraya River Proximity Tests
+# =====================================================================
+
+from spatial.river_proximity import (
+    CHAO_PHRAYA_WGS84_COORDS,
+    calculate_chao_phraya_distance,
+)
+
+
+def test_calculate_chao_phraya_distance_known_districts() -> None:
+    """Verify distance calculation accurately contrasts riverside vs far-inland districts."""
+    sample_gdf = gpd.GeoDataFrame({
+        "district": ["Phra Nakhon", "Bang Rak", "Nong Chok", "Min Buri"],
+        "latitude": [13.7534, 13.7225, 13.8550, 13.8138],
+        "longitude": [100.4950, 100.5180, 100.8650, 100.7480],
+        "geometry": [
+            Point(100.4950, 13.7534),  # Phra Nakhon (adjacent to river)
+            Point(100.5180, 13.7225),  # Bang Rak (near river)
+            Point(100.8650, 13.8550),  # Nong Chok (far eastern boundary)
+            Point(100.7480, 13.8138),  # Min Buri (outer suburb)
+        ],
+    }, crs="EPSG:4326")
+
+    res = calculate_chao_phraya_distance(sample_gdf)
+
+    # 1. Output schema verification
+    assert "distance_to_chao_phraya_m" in res.columns
+    assert len(res) == 4
+
+    pn_dist = res.loc[res["district"] == "Phra Nakhon", "distance_to_chao_phraya_m"].iloc[0]
+    br_dist = res.loc[res["district"] == "Bang Rak", "distance_to_chao_phraya_m"].iloc[0]
+    mb_dist = res.loc[res["district"] == "Min Buri", "distance_to_chao_phraya_m"].iloc[0]
+    nc_dist = res.loc[res["district"] == "Nong Chok", "distance_to_chao_phraya_m"].iloc[0]
+
+    # 2. Strict spatial bounds
+    # Phra Nakhon is within ~1 km of the river line
+    assert 0.0 <= pn_dist < 1000.0, f"Phra Nakhon distance unexpected: {pn_dist}m"
+    # Bang Rak center is within ~2 km of the river line
+    assert 0.0 <= br_dist < 2000.0, f"Bang Rak distance unexpected: {br_dist}m"
+    # Inland suburban districts are significantly farther away (> 20 km)
+    assert mb_dist > 20000.0, f"Min Buri should be > 20km, got {mb_dist}m"
+    assert nc_dist > 30000.0, f"Nong Chok should be > 30km, got {nc_dist}m"
+
+    # 3. Relative ordering check (Proximal < Distal)
+    assert pn_dist < br_dist < mb_dist < nc_dist
+
+
+def test_calculate_chao_phraya_distance_deterministic_and_idempotent() -> None:
+    """Ensure running the calculation multiple times yields identical results."""
+    point = Point(100.5052, 13.7915)
+    test_gdf = gpd.GeoDataFrame([{"district": "Dusit", "geometry": point}], crs="EPSG:4326")
+
+    run_1 = calculate_chao_phraya_distance(test_gdf)
+    run_2 = calculate_chao_phraya_distance(test_gdf)
+
+    dist_1 = run_1["distance_to_chao_phraya_m"].iloc[0]
+    dist_2 = run_2["distance_to_chao_phraya_m"].iloc[0]
+
+    assert dist_1 == dist_2
+    assert isinstance(dist_1, float)
+    assert dist_1 >= 0.0
+
+
+def test_calculate_chao_phraya_distance_missing_or_empty_geometry() -> None:
+    """Verify error handling on empty GeoDataFrame."""
+    empty_gdf = gpd.GeoDataFrame(columns=["district", "geometry"], crs="EPSG:4326")
+    with pytest.raises(ValueError, match="Cannot calculate river distance for an empty GeoDataFrame"):
+        calculate_chao_phraya_distance(empty_gdf)

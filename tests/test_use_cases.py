@@ -80,6 +80,10 @@ def test_transform_and_validate_use_case_in_memory() -> None:
     curated_df = storage.read_csv("curated/district_analysis.csv")
     assert len(curated_df) == 2
     assert set(curated_df["district"]) == {"Bang Rak", "Dusit"}
+    assert "distance_to_chao_phraya_m" in curated_df.columns
+
+    assert (curated_df["distance_to_chao_phraya_m"] >= 0.0).all()
+    assert (curated_df["distance_to_chao_phraya_m"] < 60000.0).all()
 
     rejected_df = storage.read_csv("not_pass/rejected_records.csv")
     assert len(rejected_df) == 1
@@ -88,8 +92,22 @@ def test_transform_and_validate_use_case_in_memory() -> None:
 
 
 def test_analyze_research_questions_use_case_in_memory() -> None:
+    mock_river_distances = [
+        450.0, 1200.0, 850.0, 3200.0, 1500.0,
+        5000.0, 2100.0, 8000.0, 4200.0, 12000.0
+    ]
+
     curated_df = pd.DataFrame([
-        {"district": f"District_{i}", "avg_temperature": 34.0 - (i * 0.5), "max_temperature": 38.0 - (i * 0.5), "min_temperature": 26.0, "green_area_sqm": 10000.0 * (i + 1), "parks_count": i + 1, "reading_count": 24}
+        {
+            "district": f"District_{i}", 
+            "avg_temperature": 34.0 - (i * 0.5), 
+            "max_temperature": 38.0 - (i * 0.5), 
+            "min_temperature": 26.0, 
+            "green_area_sqm": 10000.0 * (i + 1), 
+            "parks_count": i + 1, 
+            "reading_count": 24,
+            "distance_to_chao_phraya_m": mock_river_distances[i],
+        }
         for i in range(10)
     ])
 
@@ -122,15 +140,43 @@ def test_analyze_research_questions_use_case_in_memory() -> None:
     assert q3["r_squared"] > 0.8
     assert "ACADEMIC LIMITATION" in q3["academic_disclaimer"]
 
+    # Multivariate Confounder Analysis Checks
+    assert "multivariate_confounder_analysis" in results
+    multi = results["multivariate_confounder_analysis"]
+    assert "r_squared" in multi
+    assert "beta_green_space" in multi
+    assert "beta_river_distance" in multi
+    assert "cooling_effect_per_100k_sqm_controlled_celsius" in multi
+    assert "bivariate_vs_multivariate_cooling_comparison" in multi
+
     # Verify report saved to memory
     saved_metrics = storage.read_json("reports/research_metrics.json")
     assert saved_metrics["curated_records_analyzed"] == 10
+    assert "multivariate_confounder_analysis" in saved_metrics
 
 
 def test_validate_data_facade() -> None:
     test_df = pd.DataFrame([
-        {"district": "Phra Nakhon", "avg_temperature": 32.0, "max_temperature": 36.0, "min_temperature": 27.0, "green_area_sqm": 20000.0, "parks_count": 2, "reading_count": 24},
-        {"district": "Bad_District", "avg_temperature": 75.0, "max_temperature": 80.0, "min_temperature": 70.0, "green_area_sqm": -50.0, "parks_count": -1, "reading_count": 24},
+        {
+            "district": "Phra Nakhon", 
+            "avg_temperature": 32.0, 
+            "max_temperature": 36.0, 
+            "min_temperature": 27.0, 
+            "green_area_sqm": 20000.0, 
+            "parks_count": 2, 
+            "reading_count": 24,
+            "distance_to_chao_phraya_m": 450.0,
+        },
+        {
+            "district": "Bad_District", 
+            "avg_temperature": 75.0, 
+            "max_temperature": 80.0, 
+            "min_temperature": 70.0, 
+            "green_area_sqm": -50.0, 
+            "parks_count": -1, 
+            "reading_count": 24,
+            "distance_to_chao_phraya_m": -200.0,
+        },
     ])
 
     curated, rejected = validate_data(test_df)

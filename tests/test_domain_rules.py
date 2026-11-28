@@ -12,12 +12,14 @@ from bigtree.domain.rules import (
     DataCompletenessRule,
     DefaultCuratedQualityPolicy,
     GreenSpaceIndicatorRule,
+    RiverProximityRule,
     TemperaturePlausibilityRule,
 )
 from bigtree.domain.statistics import (
     compare_green_space_cohorts,
     compute_bivariate_correlation,
     compute_diurnal_temperature_range,
+    compute_multivariate_confounder_ols,
 )
 
 
@@ -29,6 +31,7 @@ def _make_record(
     green_area: float = 50000.0,
     parks_count: int = 4,
     reading_count: int = 720,
+    river_dist: float = 1000.0,
 ) -> IntegratedDistrictRecord:
     return IntegratedDistrictRecord(
         district_name=district_name,
@@ -41,6 +44,7 @@ def _make_record(
         green_area_sqm=green_area,
         parks_count=parks_count,
         reading_count=reading_count,
+        distance_to_chao_phraya_m=river_dist,
     )
 
 
@@ -133,3 +137,72 @@ def test_compute_bivariate_correlation() -> None:
     assert result.r_squared > 0.8
     assert result.regression_slope < 0.0  # Negative slope
     assert "ACADEMIC LIMITATION" in result.academic_disclaimer
+
+# =====================================================================
+# Task: Multivariate Confounder & River Proximity Domain Tests
+# =====================================================================
+
+def test_river_proximity_rule_valid() -> None:
+    """Verify that plausible river distances pass quality evaluation."""
+    rule = RiverProximityRule(max_allowable_distance_m=60000.0)
+    valid_rec = _make_record(district_name="Bang Rak", river_dist=450.0)
+    assert rule.evaluate(valid_rec) == []
+
+
+def test_river_proximity_rule_negative_distance() -> None:
+    """Verify negative river distances trigger quality violation."""
+    rule = RiverProximityRule()
+    neg_rec = _make_record(district_name="Faulty_District", river_dist=-150.0)
+    violations = rule.evaluate(neg_rec)
+    assert len(violations) == 1
+    assert "cannot be negative" in violations[0]
+
+
+def test_river_proximity_rule_exceeds_maximum_bound() -> None:
+    """Verify distances exceeding Bangkok metropolitan bounds (>60km) trigger violation."""
+    rule = RiverProximityRule(max_allowable_distance_m=60000.0)
+    far_rec = _make_record(district_name="Distant_District", river_dist=75000.0)
+    violations = rule.evaluate(far_rec)
+    assert len(violations) == 1
+    assert "exceeds plausible Bangkok limit" in violations[0]
+
+
+def test_compute_multivariate_confounder_ols_synthetic() -> None:
+    """Verify Multivariate OLS cleanly isolates vegetative cooling effect from river proximity."""
+    # สร้างข้อมูลจำลองทางคณิตศาสตร์ที่ทราบค่าสัมประสิทธิ์แน่นอน:
+    # Model: Temp = 35.0 - (0.0001 * GreenSpace) + (0.0002 * RiverDistance)
+    greens = [10000.0, 50000.0, 10000.0, 50000.0, 25000.0, 40000.0]
+    rivers = [500.0, 500.0, 10000.0, 10000.0, 5000.0, 2000.0]
+    temps = [
+        35.0 - (0.0001 * g) + (0.0002 * r)
+        for g, r in zip(greens, rivers)
+    ]
+
+    result = compute_multivariate_confounder_ols(greens, rivers, temps)
+
+    # 1. Model Fit
+    assert result.r_squared > 0.99
+    assert abs(result.intercept - 35.0) < 1e-4
+
+    # 2. Coefficient Estimates & Directionality
+    # Green space beta must be negative (cooling effect)
+    assert abs(result.beta_green_space - (-0.0001)) < 1e-6
+    assert result.p_value_green_space < 0.05
+
+    # River distance beta must be positive (farther from river breeze is warmer)
+    assert abs(result.beta_river_distance - 0.0002) < 1e-6
+    assert result.p_value_river_distance < 0.05
+
+    # 3. Cooling Effect Metric (per 100,000 sqm)
+    assert abs(result.cooling_per_100k_sqm_controlled - (-10.0)) < 1e-3
+    assert "Multivariate OLS" in result.confounder_interpretation
+
+
+def test_compute_multivariate_confounder_ols_insufficient_data() -> None:
+    """Verify exception raised when fewer than 4 observations are provided."""
+    with pytest.raises(ValueError, match="At least 4 observations with matched lengths required"):
+        compute_multivariate_confounder_ols(
+            green_spaces=[10000.0, 20000.0],
+            river_distances=[500.0, 800.0],
+            temperatures=[32.0, 31.0],
+        )

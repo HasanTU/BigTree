@@ -85,6 +85,24 @@ class DistrictNameIntegrityRule:
             violations.append("District identifier is missing or blank")
         return violations
 
+class RiverProximityRule:
+    """Enforces plausible physical bounds on distance to Chao Phraya River."""
+
+    def __init__(self, max_allowable_distance_m: float = 60_000.0) -> None:
+        self.max_allowable_distance_m = max_allowable_distance_m
+
+    def evaluate(self, record: IntegratedDistrictRecord) -> list[str]:
+        violations: list[str] = []
+        if record.distance_to_chao_phraya_m < 0:
+            violations.append(
+                f"Distance to river ({record.distance_to_chao_phraya_m}m) cannot be negative"
+            )
+        if record.distance_to_chao_phraya_m > self.max_allowable_distance_m:
+            violations.append(
+                f"Distance to river ({record.distance_to_chao_phraya_m:.1f}m) exceeds plausible Bangkok limit "
+                f"[{self.max_allowable_distance_m:.1f}m]"
+            )
+        return violations
 
 class DefaultCuratedQualityPolicy:
     """Composite policy combining all core business data quality rules."""
@@ -97,6 +115,7 @@ class DefaultCuratedQualityPolicy:
             DistrictNameIntegrityRule(),
             TemperaturePlausibilityRule(),
             GreenSpaceIndicatorRule(),
+            RiverProximityRule(),
             DataCompletenessRule(),
         ]
 

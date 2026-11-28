@@ -18,6 +18,7 @@ from bigtree.domain.models import IntegratedDistrictRecord
 from bigtree.domain.statistics import (
     compare_green_space_cohorts,
     compute_bivariate_correlation,
+    compute_multivariate_confounder_ols,
 )
 from bigtree.ports.storage import StoragePort
 
@@ -55,6 +56,7 @@ class AnalyzeResearchQuestionsUseCase:
                 green_area_sqm=float(row["green_area_sqm"]),
                 parks_count=int(row.get("parks_count", 0)),
                 reading_count=int(row.get("reading_count", 24)),
+                distance_to_chao_phraya_m=float(row.get("distance_to_chao_phraya_m", 0.0)),
             )
             for _, row in df.iterrows()
         ]
@@ -132,6 +134,36 @@ class AnalyzeResearchQuestionsUseCase:
         }
 
         # ---------------------------------------------------------------------
+        # Multivariate Confounder Analysis: River Proximity Control
+        # ---------------------------------------------------------------------
+        river_distances = [r.distance_to_chao_phraya_m for r in records]
+        
+        multi_stats = compute_multivariate_confounder_ols(
+            green_spaces=green_areas,
+            river_distances=river_distances,
+            temperatures=temperatures,
+        )
+
+        confounder_summary = {
+            "research_question": "Multivariate Confounder: Isolating vegetative cooling from Chao Phraya river breezes",
+            "model_specification": "Temperature ~ beta_0 + beta_1 * GreenSpace + beta_2 * RiverDistance",
+            "r_squared": multi_stats.r_squared,
+            "r_squared_adj": multi_stats.r_squared_adj,
+            "f_statistic": multi_stats.f_statistic,
+            "f_p_value": multi_stats.f_p_value,
+            "beta_green_space": multi_stats.beta_green_space,
+            "p_value_green_space": multi_stats.p_value_green_space,
+            "beta_river_distance": multi_stats.beta_river_distance,
+            "p_value_river_distance": multi_stats.p_value_river_distance,
+            "cooling_effect_per_100k_sqm_controlled_celsius": multi_stats.cooling_per_100k_sqm_controlled,
+            "bivariate_vs_multivariate_cooling_comparison": {
+                "uncontrolled_cooling_per_100k_sqm": q3_stats.cooling_per_100k_sqm,
+                "controlled_cooling_per_100k_sqm": multi_stats.cooling_per_100k_sqm_controlled,
+            },
+            "findings": multi_stats.confounder_interpretation,
+        }
+
+        # ---------------------------------------------------------------------
         # Visualizations Generation (if output directory provided)
         # ---------------------------------------------------------------------
         generated_charts: list[str] = []
@@ -193,6 +225,28 @@ class AnalyzeResearchQuestionsUseCase:
             plt.close(fig3)
             generated_charts.append(chart3_path)
 
+            # Chart 4: River Distance vs Temperature (Confounder Exploration)
+            fig4, ax4 = plt.subplots(figsize=(9, 6))
+            sns.regplot(
+                data=df,
+                x="distance_to_chao_phraya_m",
+                y="avg_temperature",
+                scatter_kws={"color": "#16a085", "alpha": 0.7, "s": 50},
+                line_kws={"color": "#2c3e50", "linewidth": 2},
+                ax=ax4,
+            )
+            ax4.set_title(
+                f"River Proximity vs. Temperature (Covariate Inspection)",
+                fontsize=13,
+                weight="bold",
+            )
+            ax4.set_xlabel("Distance to Chao Phraya River (meters)")
+            ax4.set_ylabel("Average Temperature (°C)")
+            chart4_path = str(viz_path / "q4_river_proximity_scatter.png")
+            fig4.savefig(chart4_path, dpi=150, bbox_inches="tight")
+            plt.close(fig4)
+            generated_charts.append(chart4_path)
+
         end_time = datetime.now(timezone.utc)
         results = {
             "pipeline_stage": "Statistical Research Analysis (Person 4)",
@@ -202,6 +256,7 @@ class AnalyzeResearchQuestionsUseCase:
             "q1_temporal_analysis": q1_summary,
             "q2_group_comparison": q2_summary,
             "q3_correlation_analysis": q3_summary,
+            "multivariate_confounder_analysis": confounder_summary,
             "generated_visualizations": generated_charts,
         }
 

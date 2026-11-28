@@ -16,10 +16,13 @@ from spatial.district_processor import (
 )
 from spatial.kml_reader import inspect_kml, read_district_kml
 
+from spatial.river_proximity import calculate_chao_phraya_distance
+
 __all__ = [
     "read_district_kml",
     "inspect_kml",
     "calculate_centroids",
+    "calculate_chao_phraya_distance",
     "export_coordinates",
     "standardize_districts",
     "normalize_district_name",

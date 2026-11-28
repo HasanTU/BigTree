@@ -62,6 +62,7 @@ class IntegratedDistrictRecord:
     green_area_sqm: float
     parks_count: int
     reading_count: int
+    distance_to_chao_phraya_m: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -75,6 +76,7 @@ class IntegratedDistrictRecord:
             "green_area_sqm": round(self.green_area_sqm, 2),
             "parks_count": self.parks_count,
             "reading_count": self.reading_count,
+            "distance_to_chao_phraya_m": round(self.distance_to_chao_phraya_m, 2),
         }
 
 
@@ -137,3 +139,19 @@ class Q3CorrelationResult:
     regression_intercept: float
     cooling_per_100k_sqm: float
     academic_disclaimer: str
+
+@dataclass(frozen=True)
+class MultivariateRegressionResult:
+    """Answers Multivariate Confounder Analysis: Isolates vegetative cooling from river proximity."""
+
+    r_squared: float
+    r_squared_adj: float
+    f_statistic: float
+    f_p_value: float
+    intercept: float
+    beta_green_space: float
+    p_value_green_space: float
+    beta_river_distance: float
+    p_value_river_distance: float
+    cooling_per_100k_sqm_controlled: float
+    confounder_interpretation: str
