@@ -1,8 +1,35 @@
 locals {
-  s3_bucket_name = "dubaimai-data-dev-1908dd3d"
-  s3_bucket_arn  = "arn:aws:s3:::dubaimai-data-dev-1908dd3d"
+  s3_bucket_name = "dubaimai-data-dev-mybucket"
+  s3_bucket_arn  = "arn:aws:s3:::dubaimai-data-dev-mybucket"
 
   pandas_layer_arn = "arn:aws:lambda:${var.aws_region}:336392948345:layer:AWSSDKPandas-Python312:12"
+}
+
+# GeoPandas contains compiled extensions. Python 3.12 Lambda runs on AL2023,
+# so build Linux/x86_64 wheels for its glibc 2.34-compatible platform.
+resource "terraform_data" "build_geopandas_layer" {
+  input = filesha256("${path.module}/geopandas-layer-requirements.txt")
+
+  provisioner "local-exec" {
+    working_dir = path.module
+    command     = "uv pip install --target build/geopandas_layer/python --python-version 3.12 --python-platform x86_64-manylinux_2_34 --only-binary=:all: --no-deps --exact --requirements geopandas-layer-requirements.txt"
+  }
+}
+
+data "archive_file" "geopandas_layer_zip" {
+  type        = "zip"
+  source_dir  = "${path.module}/build/geopandas_layer"
+  output_path = "${path.module}/dist/geopandas_layer.zip"
+
+  depends_on = [terraform_data.build_geopandas_layer]
+}
+
+resource "aws_lambda_layer_version" "geopandas_dependencies" {
+  layer_name               = "${var.project_name}-geopandas-${var.environment}"
+  filename                 = data.archive_file.geopandas_layer_zip.output_path
+  source_code_hash         = data.archive_file.geopandas_layer_zip.output_base64sha256
+  compatible_runtimes      = ["python3.12"]
+  compatible_architectures = ["x86_64"]
 }
 
 provider "aws" {
@@ -31,6 +58,7 @@ resource "random_id" "bucket_suffix" {
 # 1. S3 Data Lake Storage
 # -----------------------------------------------------------------------------
 
+/*
 # S3 Folder Prefixes matching team specification
 resource "aws_s3_object" "folder_raw_weather" {
   bucket = local.s3_bucket_name
@@ -71,6 +99,7 @@ resource "aws_s3_object" "seed_green_space" {
   source = "${path.module}/../data/green_space.csv"
   etag   = filemd5("${path.module}/../data/green_space.csv")
 }
+*/
 
 # -----------------------------------------------------------------------------
 # 2. Packaging Lambda Artifact
@@ -126,7 +155,9 @@ resource "aws_lambda_function" "data_transformation" {
   filename         = data.archive_file.lambda_zip.output_path
   source_code_hash = data.archive_file.lambda_zip.output_base64sha256
 
-  layers = [local.pandas_layer_arn]
+  # The GeoPandas layer already packages Pandas and NumPy. Do not attach the
+  # managed Pandas layer here, as Lambda counts the unzipped size of all layers.
+  layers = [aws_lambda_layer_version.geopandas_dependencies.arn]
 
   environment {
     variables = {

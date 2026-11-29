@@ -12,8 +12,10 @@ htmlcov/
 # Local S3 Mock & Build Artifacts
 .s3_mock/
 dist/
+terraform/build/
 *.zip
 *.tar.gz
+.dockerignore
 
 # Terraform
 **/.terraform/*

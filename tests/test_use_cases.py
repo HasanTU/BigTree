@@ -81,6 +81,7 @@ def test_transform_and_validate_use_case_in_memory() -> None:
     assert len(curated_df) == 2
     assert set(curated_df["district"]) == {"Bang Rak", "Dusit"}
     assert "distance_to_chao_phraya_m" in curated_df.columns
+    assert curated_df["distance_to_chao_phraya_m"].nunique() > 1
 
     assert (curated_df["distance_to_chao_phraya_m"] >= 0.0).all()
     assert (curated_df["distance_to_chao_phraya_m"] < 60000.0).all()

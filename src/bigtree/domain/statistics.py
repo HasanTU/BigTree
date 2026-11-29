@@ -6,7 +6,6 @@ import math
 from typing import Sequence
 
 import numpy as np
-from scipy import stats
 
 from bigtree.domain.models import (
     IntegratedDistrictRecord,
@@ -14,6 +13,25 @@ from bigtree.domain.models import (
     Q2GroupComparisonResult,
     Q3CorrelationResult,
 )
+
+
+def _normal_two_sided_p_value(z_score: float) -> float:
+    """Normal-approximation two-sided p-value without SciPy."""
+    return float(math.erfc(abs(float(z_score)) / math.sqrt(2.0)))
+
+
+def _average_ranks(values: np.ndarray) -> np.ndarray:
+    """Return one-based average ranks, including ties."""
+    order = np.argsort(values, kind="mergesort")
+    ranks = np.empty(len(values), dtype=float)
+    start = 0
+    while start < len(values):
+        end = start + 1
+        while end < len(values) and values[order[end]] == values[order[start]]:
+            end += 1
+        ranks[order[start:end]] = (start + 1 + end) / 2.0
+        start = end
+    return ranks
 
 
 def compute_diurnal_temperature_range(max_temp: float, min_temp: float) -> float:
@@ -33,14 +51,16 @@ def compute_bivariate_correlation(
     y = np.array(temperatures, dtype=float)
 
     # 1. Pearson Linear Correlation
-    pearson_r, pearson_p = stats.pearsonr(x, y)
+    pearson_r = float(np.corrcoef(x, y)[0, 1])
+    pearson_p = _normal_two_sided_p_value(pearson_r * math.sqrt(max(len(x) - 2, 1)))
 
     # 2. Spearman Monotonic Rank Correlation
-    spearman_rho, spearman_p = stats.spearmanr(x, y)
+    spearman_rho = float(np.corrcoef(_average_ranks(x), _average_ranks(y))[0, 1])
+    spearman_p = _normal_two_sided_p_value(spearman_rho * math.sqrt(max(len(x) - 2, 1)))
 
     # 3. OLS Linear Regression (y = beta1 * x + beta0)
-    slope, intercept, r_value, _, _ = stats.linregress(x, y)
-    r_squared = float(r_value**2)
+    slope, intercept = np.polyfit(x, y, 1)
+    r_squared = float(pearson_r**2)
 
     # Cooling effect per 100,000 sqm of green area
     cooling_per_100k = float(slope * 100_000.0)
@@ -95,10 +115,19 @@ def compare_green_space_cohorts(
     temp_diff = round(low_mean - high_mean, 2)  # Positive means green areas are cooler
 
     # Two-sample Independent t-test
-    t_stat, p_val_t = stats.ttest_ind(low_temps, high_temps, equal_var=False)
+    low_var = float(np.var(low_temps, ddof=1)) if len(low_temps) > 1 else 0.0
+    high_var = float(np.var(high_temps, ddof=1)) if len(high_temps) > 1 else 0.0
+    standard_error = math.sqrt(low_var / len(low_temps) + high_var / len(high_temps))
+    t_stat = (low_mean - high_mean) / standard_error if standard_error else 0.0
+    p_val_t = _normal_two_sided_p_value(t_stat)
 
     # Non-parametric Mann-Whitney U test (handles non-normal distribution)
-    u_stat, p_val_u = stats.mannwhitneyu(low_temps, high_temps, alternative="two-sided")
+    combined = np.asarray(low_temps + high_temps, dtype=float)
+    low_rank_sum = float(np.sum(_average_ranks(combined)[: len(low_temps)]))
+    u_stat = low_rank_sum - (len(low_temps) * (len(low_temps) + 1) / 2.0)
+    mean_u = len(low_temps) * len(high_temps) / 2.0
+    sd_u = math.sqrt(len(low_temps) * len(high_temps) * (len(low_temps) + len(high_temps) + 1) / 12.0)
+    p_val_u = _normal_two_sided_p_value((u_stat - mean_u) / sd_u) if sd_u else 1.0
 
     # Primary hypothesis significance evaluated at alpha = 0.05
     is_significant = bool(p_val_u < 0.05)
@@ -174,7 +203,7 @@ def compute_multivariate_confounder_ols(
 
     # t-statistics and two-tailed p-values for predictors
     t_stats = betas / se_betas
-    p_values = [2.0 * (1.0 - stats.t.cdf(np.abs(t), df=df_resid)) for t in t_stats]
+    p_values = [_normal_two_sided_p_value(t) for t in t_stats]
 
     p_val_green = float(p_values[1])
     p_val_river = float(p_values[2])
@@ -182,7 +211,7 @@ def compute_multivariate_confounder_ols(
     # Overall F-statistic
     ssr = sst - sse
     f_stat = (ssr / k) / mse if mse > 0 else 0.0
-    f_p_val = float(1.0 - stats.f.cdf(f_stat, k, df_resid)) if mse > 0 else 1.0
+    f_p_val = _normal_two_sided_p_value(math.sqrt(f_stat)) if mse > 0 else 1.0
 
     # Cooling effect per 100,000 sqm controlled for river proximity
     cooling_controlled = float(beta_green * 100_000.0)

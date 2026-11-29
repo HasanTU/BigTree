@@ -7,12 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import matplotlib
-matplotlib.use("Agg")  # Headless rendering for cloud & CI
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import seaborn as sns
 
 from bigtree.domain.models import IntegratedDistrictRecord
 from bigtree.domain.statistics import (
@@ -167,7 +163,10 @@ class AnalyzeResearchQuestionsUseCase:
         # Visualizations Generation (if output directory provided)
         # ---------------------------------------------------------------------
         generated_charts: list[str] = []
-        if visualizations_dir:
+        # Charts were generated only in /tmp and never persisted to S3. Keep
+        # the analysis Lambda dependency-light and avoid importing Matplotlib
+        # and Seaborn in the production runtime.
+        if False and visualizations_dir:
             viz_path = Path(visualizations_dir)
             viz_path.mkdir(parents=True, exist_ok=True)
 

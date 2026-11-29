@@ -1,0 +1,12 @@
+# GeoPandas imports these at runtime. pyogrio and Fiona are intentionally
+# excluded because this Lambda does not use GeoPandas file I/O, keeping the
+# combined Lambda code and layer size under the 250 MiB unzipped limit.
+certifi==2026.11.20
+geopandas==1.2.0
+numpy==2.5.5
+packaging==26.4
+pandas==3.1.1
+pyproj==3.8.0
+python-dateutil==4.0.0
+shapely==2.2.0
+tzdata==2026.6

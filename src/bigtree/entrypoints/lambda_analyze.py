@@ -29,7 +29,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         results = use_case.execute(
             curated_data_uri=curated_uri,
             output_metrics_uri=metrics_uri,
-            visualizations_dir="/tmp/visualizations",
+            visualizations_dir=None,
         )
 
         return {

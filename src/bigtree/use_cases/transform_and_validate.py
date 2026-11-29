@@ -120,7 +120,7 @@ class TransformAndValidateDatasetUseCase:
 
         # 3. Integrate into candidate records
         candidate_records: list[IntegratedDistrictRecord] = []
-        for _, row in coords_df.iterrows():
+        for _, row in coords_gdf.iterrows():
             d_name = str(row.get("district", row.get("district_name", "")))
             norm_key = _normalize_name(d_name)
 
