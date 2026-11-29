@@ -1,4 +1,4 @@
-# 🌳 BigTree (ดูไบไม้ — Dubaimai)
+# BigTree (ดูไบไม้ — Dubaimai)
 ### CS341 Big Data Engineering Project: Urban Green Space & Ambient Temperature Analysis
 
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-blue.svg)](https://www.python.org/)
@@ -11,7 +11,7 @@ An automated, rerunnable, and idempotent Big Data pipeline that studies the rela
 
 ---
 
-## 🏛️ Pipeline Architecture
+## Pipeline Architecture
 
 The pipeline implements **Hexagonal (Clean) Architecture**, strictly isolating pure domain business rules from external I/O and cloud infrastructure.
 
@@ -30,7 +30,7 @@ flowchart TD
         S3Raw & S3Spatial & GreenCSV[("s3://dubaimai/data/green_space.csv")] --> L2["Lambda: Data Transformation"]
         L2 -->|Domain Business Rules| Split{"Pass Quality Rules?"}
         Split -->|Yes| S3Curated[("s3://dubaimai/curated/district_analysis.csv")]
-        Split -->|No (Recorded Reasons)| S3NotPass[("s3://dubaimai/not_pass/rejected_records.csv")]
+        Split -->|"No (Recorded Reasons)"| S3NotPass[("s3://dubaimai/not_pass/rejected_records.csv")]
     end
 
     subgraph S4["4. STATISTICAL RESEARCH & VIZ (Person 4)"]
@@ -48,7 +48,7 @@ flowchart TD
 
 ---
 
-## 🔬 Research Questions Addressed
+## Research Questions Addressed
 
 * **Q1 (Temporal Trajectory)**: Analyzes diurnal cycle peaks (afternoon heat vs. dawn cooling) and computes Diurnal Temperature Range (DTR) across districts.
 * **Q2 (Group Comparison)**: Evaluates whether high-green space districts are statistically significantly cooler than low-green space districts using independent $t$-tests and non-parametric Mann-Whitney U tests ($\alpha = 0.05$).
@@ -56,7 +56,7 @@ flowchart TD
 
 ---
 
-## ⚡ Quickstart: Local Execution (Zero-Setup)
+## Quickstart: Local Execution (Zero-Setup)
 
 The project is fully managed using `uv` and includes an automatic `.s3_mock/` local storage layer so the entire pipeline runs seamlessly offline without requiring active AWS credentials.
 
@@ -90,7 +90,7 @@ Generated charts will appear in `reports/visualizations/`:
 
 ---
 
-## 🧪 Testing & Verification
+## Testing & Verification
 
 All domain business rules, use cases, and spatial processing tests are **100% hermetic** and execute with zero external network calls.
 
@@ -104,7 +104,7 @@ uv run pytest tests/test_domain_rules.py tests/test_rerunnability.py
 
 ---
 
-## 🚀 AWS Cloud Deployment (Terraform)
+## AWS Cloud Deployment (Terraform)
 
 All AWS infrastructure is codified in the `terraform/` directory.
 
@@ -148,7 +148,7 @@ terraform destroy -auto-approve
 
 ---
 
-## 📁 Repository Structure
+## Repository Structure
 
 ```text
 BigTree/
@@ -183,7 +183,7 @@ BigTree/
 
 ---
 
-## 👥 Contributors (Team Dubaimai)
+## Contributors (Team Dubaimai)
 
 * **Person 1 (การิน)**: Weather Data Ingestion (Open-Meteo API Client, S3 Storage, Fault-Tolerant Batching).
 * **Person 2 (ฮาซัน)**: Spatial Data Preprocessing (BMA District KML parsing, CRS reprojection, Centroid calculation).
