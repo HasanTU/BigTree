@@ -40,10 +40,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             "q2_summary": results["q2_group_comparison"],
             "q3_summary": results["q3_correlation_analysis"],
         }
-    except Exception as exc:
-        logger.exception("Analysis failed: %s", exc)
-        return {
-            "statusCode": 500,
-            "status": "ERROR",
-            "error_message": str(exc),
-        }
+    except Exception:
+        logger.exception("Analysis failed")
+        raise

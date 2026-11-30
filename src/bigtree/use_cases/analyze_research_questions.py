@@ -163,10 +163,13 @@ class AnalyzeResearchQuestionsUseCase:
         # Visualizations Generation (if output directory provided)
         # ---------------------------------------------------------------------
         generated_charts: list[str] = []
-        # Charts were generated only in /tmp and never persisted to S3. Keep
-        # the analysis Lambda dependency-light and avoid importing Matplotlib
-        # and Seaborn in the production runtime.
-        if False and visualizations_dir:
+        if visualizations_dir:
+            import matplotlib
+
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+            import seaborn as sns
+
             viz_path = Path(visualizations_dir)
             viz_path.mkdir(parents=True, exist_ok=True)
 

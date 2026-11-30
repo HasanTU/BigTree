@@ -33,9 +33,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     # 1. Resolve raw weather files
     raw_files = storage.list_keys(f"s3://{bucket_name}/{raw_prefix}/district_")
     if not raw_files:
-        # Fallback to local files if testing locally
-        storage.allow_local_fallback = True
-        raw_files = storage.list_keys(f"s3://{bucket_name}/{raw_prefix}")
+        raise FileNotFoundError(f"No weather files found under s3://{bucket_name}/{raw_prefix}/")
 
     # Fallback paths for green space and coordinates if relative
     green_uri = f"s3://{bucket_name}/{green_key}" if not green_key.startswith("s3://") else green_key
@@ -54,20 +52,22 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             rejected_output_uri=rejected_uri,
             manifest_output_uri=manifest_uri,
         )
+        curated_count = manifest["summary"]["curated_records_count"]
+        if curated_count < 3:
+            raise ValueError(
+                f"Transformation produced only {curated_count} curated records; "
+                "at least 3 are required for analysis."
+            )
 
         return {
             "statusCode": 200,
             "bucket_name": bucket_name,
             "curated_uri": curated_uri,
             "rejected_uri": rejected_uri,
-            "curated_count": manifest["summary"]["curated_records_count"],
+            "curated_count": curated_count,
             "rejected_count": manifest["summary"]["rejected_records_count"],
             "manifest": manifest,
         }
-    except Exception as exc:
-        logger.exception("Transformation failed: %s", exc)
-        return {
-            "statusCode": 500,
-            "status": "ERROR",
-            "error_message": str(exc),
-        }
+    except Exception:
+        logger.exception("Transformation failed")
+        raise
