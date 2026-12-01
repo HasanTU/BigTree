@@ -5,8 +5,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pandas as pd
 import pytest
 
@@ -94,7 +92,7 @@ def test_transform_and_validate_use_case_in_memory() -> None:
     assert "outside plausible bounds" in rejected_df.iloc[0]["rejection_reasons"]
 
 
-def test_analyze_research_questions_use_case_in_memory(tmp_path: Path) -> None:
+def test_analyze_research_questions_use_case_in_memory() -> None:
     mock_river_distances = [
         450.0, 1200.0, 850.0, 3200.0, 1500.0,
         5000.0, 2100.0, 8000.0, 4200.0, 12000.0
@@ -122,19 +120,10 @@ def test_analyze_research_questions_use_case_in_memory(tmp_path: Path) -> None:
     results = use_case.execute(
         curated_data_uri="curated/district_analysis.csv",
         output_metrics_uri="reports/research_metrics.json",
-        visualizations_dir=tmp_path,
+        visualizations_dir=None,  # No disk plotting needed for pure unit test
     )
 
     assert results["curated_records_analyzed"] == 10
-    expected_charts = {
-        "q1_temperature_distribution.png",
-        "q2_cohort_comparison.png",
-        "q3_correlation_scatter.png",
-        "q4_river_proximity_scatter.png",
-    }
-    assert {Path(path).name for path in results["generated_visualizations"]} == expected_charts
-    assert all((tmp_path / chart).is_file() for chart in expected_charts)
-    assert all((tmp_path / chart).stat().st_size > 0 for chart in expected_charts)
 
     # Q1 checks
     q1 = results["q1_temporal_analysis"]

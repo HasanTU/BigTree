@@ -185,9 +185,16 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             "headers": {"Content-Type": "application/json"},
             "body": json.dumps(manifest),
         }
-    except Exception:
-        logger.exception("Lambda ingestion pipeline failed")
-        raise
+    except Exception as exc:
+        logger.exception("Lambda ingestion pipeline failed: %s", exc)
+        return {
+            "statusCode": 500,
+            "headers": {"Content-Type": "application/json"},
+            "body": json.dumps({
+                "status": "ERROR",
+                "error_message": str(exc),
+            }),
+        }
 
 
 def main() -> None:

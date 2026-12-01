@@ -1,6 +1,6 @@
 locals {
-  s3_bucket_name = "dubaimai-data-dev-mybuckett"
-  s3_bucket_arn  = "arn:aws:s3:::dubaimai-data-dev-mybuckett"
+  s3_bucket_name = "dubaimai-data-dev-mybucket"
+  s3_bucket_arn  = "arn:aws:s3:::dubaimai-data-dev-mybucket"
 
   pandas_layer_arn = "arn:aws:lambda:${var.aws_region}:336392948345:layer:AWSSDKPandas-Python312:12"
 }
@@ -136,11 +136,10 @@ resource "aws_lambda_function" "weather_ingestion" {
 
   environment {
     variables = {
-      S3_BUCKET_NAME     = local.s3_bucket_name
-      S3_COORDINATES_KEY = "spatial/district_coordinates.csv"
-      START_DATE         = var.default_start_date
-      END_DATE           = var.default_end_date
-      S3_PREFIX          = "raw/weather"
+      S3_BUCKET_NAME = local.s3_bucket_name
+      START_DATE     = var.default_start_date
+      END_DATE       = var.default_end_date
+      S3_PREFIX      = "raw/weather"
     }
   }
 }
